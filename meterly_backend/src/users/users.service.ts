@@ -1,26 +1,54 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { hash } from 'bcryptjs';
+import { Model } from 'mongoose';
 import { CreateUserDto } from './dto/create-user.dto.js';
-import { UpdateUserDto } from './dto/update-user.dto.js';
+import { User, UserDocument } from './entities/user.entity.js';
+
+const SALT_ROUNDS = 10;
 
 @Injectable()
 export class UsersService {
-  create(createUserDto: CreateUserDto) {
-    return 'This action adds a new user';
+  constructor(
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+  ) {}
+
+  async register(dto: CreateUserDto) {
+    const emailTaken = await this.userModel.exists({ email: dto.email });
+    if (emailTaken) {
+      throw new ConflictException('An account with this email already exists');
+    }
+
+    const passwordHash = await hash(dto.password, SALT_ROUNDS);
+
+    try {
+      const user = await this.userModel.create({
+        name: dto.name,
+        email: dto.email,
+        password: passwordHash,
+        profilePicture: dto.profilePicture,
+      });
+      return this.toResponse(user);
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) {
+        throw new ConflictException('An account with this email already exists');
+      }
+      throw error;
+    }
   }
 
-  findAll() {
-    return `This action returns all users`;
+  findByEmail(email: string) {
+    return this.userModel.findOne({ email });
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} user`;
-  }
-
-  update(id: number, updateUserDto: UpdateUserDto) {
-    return `This action updates a #${id} user`;
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} user`;
+  private toResponse(user: UserDocument) {
+    return {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      profilePicture: user.profilePicture ?? null,
+      role: user.role,
+      isActive: user.isActive,
+    };
   }
 }
